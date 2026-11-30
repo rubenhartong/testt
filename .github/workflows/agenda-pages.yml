@@ -1,0 +1,55 @@
+name: Agenda – testen en publiceren
+
+on:
+  push:
+    branches: [master]
+    paths: ['agenda/**', '.github/workflows/agenda-pages.yml']
+  pull_request:
+    paths: ['agenda/**', '.github/workflows/agenda-pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Nooit twee publicaties tegelijk; een lopende publicatie wordt niet afgebroken
+concurrency:
+  group: agenda-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agenda
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: agenda/package-lock.json
+      - run: npm ci
+      - name: Unit-tests
+        run: npm test
+      - name: Typecheck en build
+        run: npm run build
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: agenda/dist
+
+  deploy:
+    # Alleen publiceren vanaf master, en alleen als de tests en build geslaagd zijn
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
